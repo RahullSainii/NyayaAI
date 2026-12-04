@@ -6,7 +6,7 @@ chain and get whichever model responds first.
 
 import logging
 import re
-from typing import AsyncGenerator, Dict, Iterable, List, Tuple
+from collections.abc import AsyncGenerator, Iterable
 from urllib.parse import quote
 
 import groq
@@ -28,14 +28,14 @@ def _get_client() -> groq.Groq | None:
     return _client
 
 
-def _parse_model_entry(entry: str) -> Tuple[str, str]:
+def _parse_model_entry(entry: str) -> tuple[str, str]:
     if ":" not in entry:
         return "groq", entry.strip()
     provider, model = entry.split(":", 1)
     return provider.strip().lower(), model.strip()
 
 
-def _model_chain() -> Iterable[Tuple[str, str]]:
+def _model_chain() -> Iterable[tuple[str, str]]:
     seen = set()
     entries = [f"groq:{GROQ_MODEL}", *LLM_FALLBACKS]
     for entry in entries:
@@ -54,7 +54,7 @@ def _model_chain() -> Iterable[Tuple[str, str]]:
 async def stream_groq_response(
     client: groq.Groq,
     model: str,
-    messages: List[Dict],
+    messages: list[dict],
 ) -> AsyncGenerator[str, None]:
     stream = client.chat.completions.create(
         model=model,
@@ -69,7 +69,7 @@ async def stream_groq_response(
 
 
 async def gemini_generate(
-    model: str, messages: List[Dict], max_tokens: int = 1024
+    model: str, messages: list[dict], max_tokens: int = 1024
 ) -> str:
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is required for Gemini fallbacks")
@@ -110,7 +110,7 @@ async def gemini_generate(
 
 
 async def stream_gemini_response(
-    model: str, messages: List[Dict]
+    model: str, messages: list[dict]
 ) -> AsyncGenerator[str, None]:
     text = await gemini_generate(model, messages, max_tokens=1600)
     async for token in stream_text(text):
@@ -161,7 +161,7 @@ async def gemini_generate_vision(
 
 # ── Completion helper (non-streaming) ───────────────────────────────────
 
-async def complete(messages: List[Dict], max_tokens: int = 200) -> str:
+async def complete(messages: list[dict], max_tokens: int = 200) -> str:
     """Non-streaming single completion across the model chain.
 
     Used for short helper tasks like query rewriting. Returns '' if every
@@ -189,7 +189,7 @@ async def complete(messages: List[Dict], max_tokens: int = 200) -> str:
                 if text:
                     return text
                 raise RuntimeError(f"Gemini model {model} returned empty content")
-        except Exception as e:  # noqa: BLE001 - best-effort helper
+        except Exception as e:  # - best-effort helper
             logger.warning("Completion model %s:%s failed: %s", provider, model, e)
     return ""
 

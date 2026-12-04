@@ -5,9 +5,9 @@ available in the deployment environment. Callers should surface the ValueError
 messages to the user.
 """
 
+import contextlib
 import io
 import logging
-from typing import Dict
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +28,8 @@ def _extract_pdf(data: bytes) -> str:
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for page in pdf.pages:
             parts.append(page.extract_text() or "")
-            try:
+            with contextlib.suppress(Exception):
                 page.flush_cache()
-            except Exception:
-                pass
             # Stop early once we clearly have more than we'll keep.
             if sum(len(p) for p in parts) > MAX_EXTRACT_CHARS * 2:
                 break
@@ -61,7 +59,7 @@ def _extract_plain(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def extract_text(filename: str, data: bytes) -> Dict:
+def extract_text(filename: str, data: bytes) -> dict:
     """Return {"text", "truncated"} or raise ValueError with a user-facing reason."""
     name = (filename or "").lower().strip()
 

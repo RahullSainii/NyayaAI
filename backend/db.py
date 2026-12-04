@@ -1,12 +1,14 @@
+import contextlib
 import json
 import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterable
 from contextlib import contextmanager
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
-from backend.config import DATABASE_PATH, DATABASE_URL, DB_POOL_MIN, DB_POOL_MAX
+from backend.config import DATABASE_PATH, DATABASE_URL, DB_POOL_MAX, DB_POOL_MIN
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,7 @@ def _normalize_query(query: str) -> str:
     return query.replace("?", "%s") if _use_postgres() else query
 
 
-def _split_statements(schema: str) -> List[str]:
+def _split_statements(schema: str) -> list[str]:
     return [stmt.strip() for stmt in schema.split(";") if stmt.strip()]
 
 
@@ -191,10 +193,8 @@ def _connection():
             conn.commit()
         except Exception:
             broken = True
-            try:
+            with contextlib.suppress(Exception):
                 conn.rollback()
-            except Exception:
-                pass
             raise
         finally:
             pool.putconn(conn, close=broken)
@@ -228,7 +228,7 @@ def db_cursor():
         yield conn, conn.cursor()
 
 
-def _row_to_dict(row: Any) -> Optional[Dict[str, Any]]:
+def _row_to_dict(row: Any) -> dict[str, Any] | None:
     if row is None:
         return None
     if isinstance(row, dict):
@@ -236,14 +236,14 @@ def _row_to_dict(row: Any) -> Optional[Dict[str, Any]]:
     return dict(row)
 
 
-def fetch_one(query: str, params: Iterable[Any] = ()) -> Optional[Dict[str, Any]]:
+def fetch_one(query: str, params: Iterable[Any] = ()) -> dict[str, Any] | None:
     with _connection() as conn:
         cur = conn.cursor()
         cur.execute(_normalize_query(query), tuple(params))
         return _row_to_dict(cur.fetchone())
 
 
-def fetch_all(query: str, params: Iterable[Any] = ()) -> List[Dict[str, Any]]:
+def fetch_all(query: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
     with _connection() as conn:
         cur = conn.cursor()
         cur.execute(_normalize_query(query), tuple(params))
@@ -264,13 +264,13 @@ def execute(query: str, params: Iterable[Any] = ()) -> int:
         return int(getattr(cur, "lastrowid", 0) or 0)
 
 
-def get_all_users() -> List[Dict[str, Any]]:
+def get_all_users() -> list[dict[str, Any]]:
     return fetch_all(
         "SELECT id, name, email, password_hash, created_at FROM users ORDER BY id ASC"
     )
 
 
-def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+def get_user_by_email(email: str) -> dict[str, Any] | None:
     return fetch_one(
         "SELECT id, name, email, password_hash, created_at FROM users WHERE email = ?",
         (email.lower().strip(),),
@@ -328,7 +328,7 @@ def insert_chunk(
     section_number: str,
     page_number: int,
     chunk_text: str,
-    qdrant_point_id: Optional[str] = None,
+    qdrant_point_id: str | None = None,
 ) -> int:
     return execute(
         """
@@ -341,7 +341,7 @@ def insert_chunk(
 
 def insert_chunks_bulk(
     document_id: int,
-    chunks: Iterable[Tuple[str, int, str]],
+    chunks: Iterable[tuple[str, int, str]],
 ) -> None:
     """Insert many chunks for a document over a single connection.
 
@@ -366,7 +366,7 @@ def insert_chunks_bulk(
         cur.executemany(query, rows)
 
 
-def get_document_by_filename(filename: str, file_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+def get_document_by_filename(filename: str, file_path: str | None = None) -> dict[str, Any] | None:
     if file_path is None:
         return fetch_one(
             "SELECT id, filename, file_path, law_type, uploaded_at, status FROM documents WHERE filename = ? ORDER BY id DESC LIMIT 1",
@@ -390,7 +390,7 @@ def insert_chat_message(
     session_id: int,
     role: str,
     content: str,
-    citations_json: Optional[str] = None,
+    citations_json: str | None = None,
 ) -> int:
     return execute(
         """
@@ -407,7 +407,7 @@ def migrate_users_from_legacy_json(users_file: str) -> int:
         return 0
 
     try:
-        with open(users_file, "r", encoding="utf-8") as f:
+        with open(users_file, encoding="utf-8") as f:
             legacy_users = json.load(f)
     except Exception as exc:
         logger.warning("Skipping legacy user migration: %s", exc)

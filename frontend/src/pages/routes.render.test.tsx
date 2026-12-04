@@ -32,7 +32,6 @@ beforeAll(() => {
   }
   // @ts-expect-error test stub
   globalThis.IntersectionObserver = ObserverStub;
-  // @ts-expect-error test stub
   globalThis.ResizeObserver = ObserverStub;
   globalThis.fetch = vi.fn(() =>
     Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }),

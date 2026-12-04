@@ -1,24 +1,29 @@
+import contextlib
+import hashlib
+import json
+import logging
 import os
 import re
-import json
-import hashlib
-import logging
-from typing import List, Dict, Optional
 
 import pdfplumber
 from rank_bm25 import BM25Okapi
 
 from backend.config import (
-    DATA_DIR, EMBEDDING_MODEL, COLLECTION_NAME, EMBEDDING_DIM, ENABLE_PDF_INGESTION,
-    ENABLE_PARSE_CACHE, PARSE_CACHE_PATH,
+    DATA_DIR,
+    ENABLE_PARSE_CACHE,
+    ENABLE_PDF_INGESTION,
+    PARSE_CACHE_PATH,
 )
 from backend.db import (
-    clear_chunks_for_document, ensure_document, insert_chunks_bulk,
-    initialize_database, set_document_status,
+    clear_chunks_for_document,
+    ensure_document,
+    initialize_database,
+    insert_chunks_bulk,
+    set_document_status,
 )
+from backend.ipc_bns_map import detect_law_type
 from backend.legal_facts import build_builtin_chunks
 from backend.models import LegalChunk
-from backend.ipc_bns_map import detect_law_type
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +31,7 @@ logger = logging.getLogger(__name__)
 _CACHE_VERSION = 2
 
 
-def _file_signature(filepath: str) -> Dict[str, object]:
+def _file_signature(filepath: str) -> dict[str, object]:
     """Content-based signature (size + md5) so a prebuilt cache stays valid across
     machines and deploys. mtime is intentionally NOT used: git/Docker checkouts
     reset file mtimes, which would wrongly invalidate a committed cache and force
@@ -39,11 +44,11 @@ def _file_signature(filepath: str) -> Dict[str, object]:
     return {"size": stat.st_size, "md5": md5.hexdigest()}
 
 
-def _load_parse_cache() -> Dict:
+def _load_parse_cache() -> dict:
     if not ENABLE_PARSE_CACHE or not os.path.exists(PARSE_CACHE_PATH):
         return {"version": _CACHE_VERSION, "files": {}}
     try:
-        with open(PARSE_CACHE_PATH, "r", encoding="utf-8") as f:
+        with open(PARSE_CACHE_PATH, encoding="utf-8") as f:
             data = json.load(f)
         if data.get("version") != _CACHE_VERSION:
             return {"version": _CACHE_VERSION, "files": {}}
@@ -53,7 +58,7 @@ def _load_parse_cache() -> Dict:
         return {"version": _CACHE_VERSION, "files": {}}
 
 
-def _save_parse_cache(cache: Dict) -> None:
+def _save_parse_cache(cache: dict) -> None:
     if not ENABLE_PARSE_CACHE:
         return
     try:
@@ -66,11 +71,11 @@ def _save_parse_cache(cache: Dict) -> None:
         logger.warning("Could not write parse cache: %s", exc)
 
 
-def _chunks_to_cache(chunks: List[LegalChunk]) -> List[Dict]:
+def _chunks_to_cache(chunks: list[LegalChunk]) -> list[dict]:
     return [c.model_dump() for c in chunks]
 
 
-def _chunks_from_cache(raw: List[Dict]) -> List[LegalChunk]:
+def _chunks_from_cache(raw: list[dict]) -> list[LegalChunk]:
     return [LegalChunk(**item) for item in raw]
 
 SECTION_PATTERN = re.compile(
@@ -78,16 +83,16 @@ SECTION_PATTERN = re.compile(
     re.IGNORECASE
 )
 
-_tokenized_corpus: List[List[str]] = []
-_chunks: List[LegalChunk] = []
-_bm25: Optional[BM25Okapi] = None
+_tokenized_corpus: list[list[str]] = []
+_chunks: list[LegalChunk] = []
+_bm25: BM25Okapi | None = None
 
 
-def _tokenize(text: str) -> List[str]:
+def _tokenize(text: str) -> list[str]:
     return re.findall(r'\b\w+\b', text.lower())
 
 
-def _parse_pdf(filepath: str) -> List[LegalChunk]:
+def _parse_pdf(filepath: str) -> list[LegalChunk]:
     chunks = []
     filename = os.path.basename(filepath)
     try:
@@ -102,10 +107,8 @@ def _parse_pdf(filepath: str) -> List[LegalChunk]:
                 # across a large document (pdfminer caches page layout/fonts).
                 page.flush_cache()
                 if hasattr(page, "get_textmap"):
-                    try:
+                    with contextlib.suppress(Exception):
                         page.get_textmap.cache_clear()
-                    except Exception:
-                        pass
             full_text = "\n".join(text_parts) + "\n"
             del text_parts
 
@@ -144,7 +147,7 @@ def _parse_pdf(filepath: str) -> List[LegalChunk]:
     return chunks
 
 
-def ingest_pdfs(data_dir: Optional[str] = None) -> List[LegalChunk]:
+def ingest_pdfs(data_dir: str | None = None) -> list[LegalChunk]:
     global _chunks, _tokenized_corpus, _bm25
 
     if not ENABLE_PDF_INGESTION:
@@ -172,9 +175,9 @@ def ingest_pdfs(data_dir: Optional[str] = None) -> List[LegalChunk]:
         return _chunks
 
     cache = _load_parse_cache()
-    cached_files: Dict = cache.get("files", {})
-    all_chunks: List[LegalChunk] = []
-    parsed_files: List[str] = []  # files (re)parsed this run -> need DB write
+    cached_files: dict = cache.get("files", {})
+    all_chunks: list[LegalChunk] = []
+    parsed_files: list[str] = []  # files (re)parsed this run -> need DB write
     cache_dirty = False
 
     for pdf_file in pdf_files:
@@ -257,13 +260,13 @@ def ingest_pdfs(data_dir: Optional[str] = None) -> List[LegalChunk]:
     return _chunks
 
 
-def get_chunks() -> List[LegalChunk]:
+def get_chunks() -> list[LegalChunk]:
     return _chunks
 
 
-def get_bm25_index() -> Optional[BM25Okapi]:
+def get_bm25_index() -> BM25Okapi | None:
     return _bm25
 
 
-def get_tokenized_corpus() -> List[List[str]]:
+def get_tokenized_corpus() -> list[list[str]]:
     return _tokenized_corpus

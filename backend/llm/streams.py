@@ -6,11 +6,12 @@ in main.py don't need to know about providers or fallback logic.
 """
 
 import logging
-from typing import AsyncGenerator, Dict, List
+from collections.abc import AsyncGenerator
 
 import groq
 import httpx
 
+from backend import config
 from backend.legal_facts import extract_section_from_query, get_section_profile
 from backend.llm.client import (
     _get_client,
@@ -36,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 # ── Local fallback (no LLM needed) ──────────────────────────────────────
 
-def _format_local_answer(query: str, chunks: List[Dict], confidence: str) -> str:
+def _format_local_answer(query: str, chunks: list[dict], confidence: str) -> str:
     top_section = next(
         (chunk.get("section_number") for chunk in chunks if chunk.get("section_number")),
         None,
@@ -78,7 +79,7 @@ def _format_local_answer(query: str, chunks: List[Dict], confidence: str) -> str
 
 
 async def _fallback_stream(
-    query: str, chunks: List[Dict], confidence: str
+    query: str, chunks: list[dict], confidence: str
 ) -> AsyncGenerator[str, None]:
     answer = _format_local_answer(query, chunks, confidence)
     async for token in stream_text(answer):
@@ -88,7 +89,7 @@ async def _fallback_stream(
 # ── Generic model-chain streamer ─────────────────────────────────────────
 
 async def _stream_with_chain(
-    messages: List[Dict],
+    messages: list[dict],
     fallback_gen: AsyncGenerator[str, None] | None = None,
     label: str = "LLM",
 ) -> AsyncGenerator[str, None]:
@@ -139,10 +140,10 @@ async def _stream_with_chain(
 
 async def stream_response(
     query: str,
-    chunks: List[Dict],
+    chunks: list[dict],
     law_filter: str = "ALL",
     confidence: str = "LOW",
-    history: List[Dict] | None = None,
+    history: list[dict] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream an answer grounded in knowledge-base chunks."""
     if not chunks:
@@ -181,8 +182,8 @@ Provide a clear, citizen-friendly answer with proper citations."""
 
 async def stream_web_response(
     query: str,
-    results: List[Dict],
-    history: List[Dict] | None = None,
+    results: list[dict],
+    history: list[dict] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream an answer grounded in web search results."""
     if not results:
@@ -228,7 +229,7 @@ async def stream_document_response(
     query: str,
     document_text: str,
     document_name: str | None = None,
-    history: List[Dict] | None = None,
+    history: list[dict] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream an answer grounded in an attached document's text."""
     doc = (document_text or "").strip()
@@ -261,7 +262,7 @@ async def stream_document_response(
     try:
         async for token in _stream_with_chain(messages, fallback_gen=_doc_fallback(), label="Document"):
             yield token
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.error("Unexpected error in document answer streaming: %s", e)
         async for token in stream_text(
             "Something went wrong while analysing the document. Please try again."
@@ -274,12 +275,10 @@ async def stream_vision_response(
     image_b64: str,
     image_mime: str | None = None,
     image_name: str | None = None,
-    history: List[Dict] | None = None,
+    history: list[dict] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream an answer about an attached image using a Gemini vision model."""
-    from backend.config import GEMINI_API_KEY as _key
-
-    if not _key:
+    if not config.GEMINI_API_KEY:
         async for token in stream_text(
             "Image understanding isn't available on this server (it needs a vision-capable "
             "model). Please attach a PDF or text document instead."
@@ -294,14 +293,12 @@ async def stream_vision_response(
     question = (query or "").strip() or "Explain what this image shows and any legal relevance."
     mime = image_mime or "image/png"
 
-    from backend.llm.prompts import VISION_SYSTEM_PROMPT as _vsp
-
     last_error: Exception | None = None
     for provider, model in _model_chain():
         if provider != "gemini":
             continue  # only multimodal Gemini models can read images
         try:
-            text = await gemini_generate_vision(model, _vsp, question, image_b64, mime)
+            text = await gemini_generate_vision(model, VISION_SYSTEM_PROMPT, question, image_b64, mime)
             async for token in stream_text(text):
                 yield token
             return

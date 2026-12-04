@@ -1,29 +1,37 @@
 import asyncio
 import logging
 import re
-from typing import List, Dict, Optional, Tuple
 
 from qdrant_client import AsyncQdrantClient
-from qdrant_client.models import Filter, FieldCondition, MatchValue, VectorParams, Distance, PointStruct
+from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, PointStruct, VectorParams
 
 from backend.config import (
-    QDRANT_URL, QDRANT_API_KEY, COLLECTION_NAME, ENABLE_VECTOR_MODELS,
-    EMBEDDING_MODEL, EMBEDDING_DIM, RERANKER_MODEL,
-    BM25_WEIGHT, SEMANTIC_WEIGHT, TOP_K_MERGED, TOP_K_RERANKED,
-    RERANK_SCORE_FLOOR, MIN_TERM_COVERAGE,
+    BM25_WEIGHT,
+    COLLECTION_NAME,
+    EMBEDDING_DIM,
+    EMBEDDING_MODEL,
+    ENABLE_VECTOR_MODELS,
+    MIN_TERM_COVERAGE,
+    QDRANT_API_KEY,
+    QDRANT_URL,
+    RERANK_SCORE_FLOOR,
+    RERANKER_MODEL,
+    SEMANTIC_WEIGHT,
+    TOP_K_MERGED,
+    TOP_K_RERANKED,
 )
+from backend.ingestion import get_bm25_index, get_chunks
 from backend.models import LegalChunk
-from backend.ingestion import get_chunks, get_bm25_index, get_tokenized_corpus
 
 logger = logging.getLogger(__name__)
 
-_embedder: Optional[object] = None
-_reranker: Optional[object] = None
-_qdrant_client: Optional[AsyncQdrantClient] = None
+_embedder: object | None = None
+_reranker: object | None = None
+_qdrant_client: AsyncQdrantClient | None = None
 _is_indexed: bool = False
-_bootstrap_lock: Optional[asyncio.Lock] = None
+_bootstrap_lock: asyncio.Lock | None = None
 _model_load_failed: bool = False
-_model_load_error: Optional[str] = None
+_model_load_error: str | None = None
 
 
 async def _get_qdrant() -> AsyncQdrantClient:
@@ -51,9 +59,19 @@ def load_models() -> None:
         return
 
     try:
-        logger.info("Loading embedding model (first time, may take a minute)...")
-        from sentence_transformers import SentenceTransformer, CrossEncoder
+        from sentence_transformers import CrossEncoder, SentenceTransformer
+    except ImportError as exc:
+        _model_load_failed = True
+        _model_load_error = str(exc)
+        logger.info(
+            "Local vector dependencies are not installed; using BM25-only retrieval. "
+            "Install backend/requirements-vector.txt on a sufficiently sized service "
+            "to enable semantic search."
+        )
+        return
 
+    try:
+        logger.info("Loading embedding model (first time, may take a minute)...")
         _embedder = SentenceTransformer(EMBEDDING_MODEL)
         logger.info("Loading reranker model...")
         _reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
@@ -101,7 +119,7 @@ async def ensure_ready() -> None:
         _is_indexed = True
 
 
-def embed_text(text: str) -> Optional[List[float]]:
+def embed_text(text: str) -> list[float] | None:
     global _embedder
     if _embedder is None:
         load_models()
@@ -115,7 +133,7 @@ def embed_text(text: str) -> Optional[List[float]]:
         return None
 
 
-async def index_chunks_to_qdrant(chunks: List[LegalChunk]) -> None:
+async def index_chunks_to_qdrant(chunks: list[LegalChunk]) -> None:
     global _is_indexed
     if _embedder is None:
         load_models()
@@ -153,7 +171,7 @@ async def index_chunks_to_qdrant(chunks: List[LegalChunk]) -> None:
             embeddings = _embedder.encode(texts, normalize_embeddings=True)
 
             points = []
-            for j, (chunk, embedding) in enumerate(zip(batch, embeddings)):
+            for j, (chunk, embedding) in enumerate(zip(batch, embeddings, strict=False)):
                 points.append(PointStruct(
                     id=i + j,
                     vector=embedding.tolist(),
@@ -175,7 +193,7 @@ async def index_chunks_to_qdrant(chunks: List[LegalChunk]) -> None:
         _is_indexed = True
 
 
-def _normalize_scores(scores: List[float]) -> List[float]:
+def _normalize_scores(scores: list[float]) -> list[float]:
     if not scores:
         return []
     min_s = min(scores)
@@ -186,7 +204,7 @@ def _normalize_scores(scores: List[float]) -> List[float]:
     return [(s - min_s) / rng for s in scores]
 
 
-def _bm25_search(query: str, top_k: int = 20) -> List[Tuple[int, float]]:
+def _bm25_search(query: str, top_k: int = 20) -> list[tuple[int, float]]:
     bm25 = get_bm25_index()
     if bm25 is None:
         return []
@@ -196,7 +214,7 @@ def _bm25_search(query: str, top_k: int = 20) -> List[Tuple[int, float]]:
     return ranked[:top_k]
 
 
-async def _semantic_search(query: str, top_k: int = 20, law_filter: str = "ALL") -> List[Tuple[int, float]]:
+async def _semantic_search(query: str, top_k: int = 20, law_filter: str = "ALL") -> list[tuple[int, float]]:
     query_vec = embed_text(query)
     if not query_vec:
         return []
@@ -226,7 +244,7 @@ async def _semantic_search(query: str, top_k: int = 20, law_filter: str = "ALL")
         return []
 
 
-async def hybrid_search(query: str, law_filter: str = "ALL") -> List[Dict]:
+async def hybrid_search(query: str, law_filter: str = "ALL") -> list[dict]:
     chunks = get_chunks()
     if not chunks:
         return []
@@ -250,7 +268,7 @@ async def hybrid_search(query: str, law_filter: str = "ALL") -> List[Dict]:
 
     merged = []
     for idx, b_score, s_score, raw_b, raw_s in zip(
-        all_indices, bm25_norm, semantic_norm, bm25_scores, semantic_scores
+        all_indices, bm25_norm, semantic_norm, bm25_scores, semantic_scores, strict=False
     ):
         combined = BM25_WEIGHT * b_score + SEMANTIC_WEIGHT * s_score
         if idx < len(chunks):
@@ -271,7 +289,7 @@ async def hybrid_search(query: str, law_filter: str = "ALL") -> List[Dict]:
     return merged[:TOP_K_MERGED]
 
 
-def rerank(query: str, candidates: List[Dict], top_k: int = TOP_K_RERANKED) -> Tuple[List[Dict], float]:
+def rerank(query: str, candidates: list[dict], top_k: int = TOP_K_RERANKED) -> tuple[list[dict], float]:
     if not candidates:
         return [], 0.0
 
@@ -289,7 +307,7 @@ def rerank(query: str, candidates: List[Dict], top_k: int = TOP_K_RERANKED) -> T
         top_score = ranked[0].get("score", 0.0) if ranked else 0.0
         return ranked[:top_k], float(top_score)
 
-    for c, s in zip(candidates, scores):
+    for c, s in zip(candidates, scores, strict=False):
         c["rerank_score"] = float(s)
 
     ranked = sorted(candidates, key=lambda x: x["rerank_score"], reverse=True)
@@ -317,12 +335,12 @@ _STOPWORDS = {
 }
 
 
-def _meaningful_terms(query: str) -> List[str]:
+def _meaningful_terms(query: str) -> list[str]:
     tokens = re.findall(r"\b\w+\b", query.lower())
     return [t for t in tokens if len(t) > 2 and t not in _STOPWORDS]
 
 
-def _term_coverage(query: str, chunks: List[Dict]) -> float:
+def _term_coverage(query: str, chunks: list[dict]) -> float:
     """Fraction of meaningful query terms that appear in the retrieved context.
 
     This is corpus-independent and works even in BM25-only mode (where the
@@ -338,7 +356,7 @@ def _term_coverage(query: str, chunks: List[Dict]) -> float:
     return hits / len(set(terms))
 
 
-def _relevance_coverage(query: str, chunks: List[Dict]) -> float:
+def _relevance_coverage(query: str, chunks: list[dict]) -> float:
     """IDF-weighted term coverage: how much of the query's *distinctive* meaning
     is actually present in the retrieved context.
 
@@ -380,7 +398,7 @@ def _relevance_coverage(query: str, chunks: List[Dict]) -> float:
     return matched_weight / total_weight if total_weight else 1.0
 
 
-async def retrieve(query: str, law_filter: str = "ALL") -> Tuple[List[Dict], str]:
+async def retrieve(query: str, law_filter: str = "ALL") -> tuple[list[dict], str]:
     try:
         await ensure_ready()
         candidates = await hybrid_search(query, law_filter)

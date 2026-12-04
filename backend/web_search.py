@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from html import unescape
-from typing import Dict, List
 from urllib.parse import unquote
 
 import httpx
@@ -31,8 +31,6 @@ from backend.config import (
 
 logger = logging.getLogger(__name__)
 
-import time as _time
-
 # Simple in-memory TTL cache for web search results.
 _cache: dict[str, tuple[float, list]] = {}
 _CACHE_TTL = 300  # 5 minutes
@@ -40,7 +38,7 @@ _CACHE_MAX = 128
 
 def _cache_get(key: str) -> list | None:
     entry = _cache.get(key)
-    if entry and (_time.time() - entry[0]) < _CACHE_TTL:
+    if entry and (time.time() - entry[0]) < _CACHE_TTL:
         return entry[1]
     _cache.pop(key, None)
     return None
@@ -50,7 +48,7 @@ def _cache_set(key: str, value: list) -> None:
     if len(_cache) >= _CACHE_MAX:
         oldest = min(_cache, key=lambda k: _cache[k][0])
         _cache.pop(oldest, None)
-    _cache[key] = (_time.time(), value)
+    _cache[key] = (time.time(), value)
 
 _TIMEOUT = 15.0
 
@@ -87,13 +85,13 @@ def _is_junk(url: str) -> bool:
     return any(j in d for j in _JUNK_DOMAINS)
 
 
-def _rank_and_filter(results: List[Dict], max_results: int) -> List[Dict]:
+def _rank_and_filter(results: list[dict], max_results: int) -> list[dict]:
     """Drop junk domains and float authoritative Indian legal sources to the top."""
     filtered = [r for r in results if not _is_junk(r.get("url", ""))]
     # If filtering removed everything, keep the originals rather than returning empty.
     pool = filtered or results
 
-    def rank(r: Dict) -> int:
+    def rank(r: dict) -> int:
         d = _domain(r.get("url", ""))
         for i, pref in enumerate(_PREFERRED_DOMAINS):
             if pref in d:
@@ -104,7 +102,7 @@ def _rank_and_filter(results: List[Dict], max_results: int) -> List[Dict]:
     return pool[:max_results]
 
 
-async def _tavily(query: str, max_results: int) -> List[Dict]:
+async def _tavily(query: str, max_results: int) -> list[dict]:
     payload = {
         "api_key": TAVILY_API_KEY,
         "query": query,
@@ -127,7 +125,7 @@ async def _tavily(query: str, max_results: int) -> List[Dict]:
     return results
 
 
-async def _serper(query: str, max_results: int) -> List[Dict]:
+async def _serper(query: str, max_results: int) -> list[dict]:
     headers = {"X-API-KEY": SERPER_API_KEY, "Content-Type": "application/json"}
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         resp = await client.post(
@@ -163,7 +161,7 @@ def _ddg_real_url(href: str) -> str:
     return href
 
 
-async def _duckduckgo(query: str, max_results: int) -> List[Dict]:
+async def _duckduckgo(query: str, max_results: int) -> list[dict]:
     headers = {"User-Agent": "Mozilla/5.0 (compatible; NyayaAI/1.0)"}
     async with httpx.AsyncClient(timeout=_TIMEOUT, headers=headers, follow_redirects=True) as client:
         resp = await client.post(
@@ -185,7 +183,7 @@ async def _duckduckgo(query: str, max_results: int) -> List[Dict]:
     return results
 
 
-async def web_search(query: str, max_results: int | None = None) -> List[Dict]:
+async def web_search(query: str, max_results: int | None = None) -> list[dict]:
     """Return normalized web results, or an empty list if search is unavailable."""
     if not ENABLE_WEB_SEARCH or not query.strip():
         return []

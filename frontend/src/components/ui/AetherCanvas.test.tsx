@@ -24,7 +24,6 @@ beforeAll(() => {
   }
   // @ts-expect-error test stub
   globalThis.IntersectionObserver = ObserverStub;
-  // @ts-expect-error test stub
   globalThis.ResizeObserver = ObserverStub;
 });
 

@@ -1,6 +1,5 @@
-from typing import Dict, Optional
 
-IPC_BNS_MAP: Dict[str, Dict[str, str]] = {
+IPC_BNS_MAP: dict[str, dict[str, str]] = {
     "1": {"bns": "N/A", "description": "Introduction, extent and enforcement of the Code"},
     "2": {"bns": "N/A", "description": "Punishment of offences committed within India"},
     "3": {"bns": "N/A", "description": "Punishment of offences committed beyond India"},
@@ -169,7 +168,7 @@ LAW_TYPE_KEYWORDS = {
 }
 
 
-def get_bns_mapping(ipc_section: str) -> Optional[Dict[str, str]]:
+def get_bns_mapping(ipc_section: str) -> dict[str, str] | None:
     clean = ipc_section.strip().upper().replace("SECTION ", "").replace("SEC ", "").replace(".", "")
     mapping = IPC_BNS_MAP.get(clean)
     if mapping:

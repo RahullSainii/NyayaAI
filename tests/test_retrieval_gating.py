@@ -7,7 +7,10 @@ import pytest
 
 from backend import retriever
 from backend.retriever import (
-    _meaningful_terms, _term_coverage, _relevance_coverage, get_confidence,
+    _meaningful_terms,
+    _relevance_coverage,
+    _term_coverage,
+    get_confidence,
 )
 
 

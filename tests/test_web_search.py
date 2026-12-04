@@ -5,7 +5,8 @@ result normalization/filtering.
 import pytest
 
 from backend import web_search
-from backend.web_search import _clean, _ddg_real_url, web_search as run_search
+from backend.web_search import _clean, _ddg_real_url
+from backend.web_search import web_search as run_search
 
 
 def test_clean_strips_html_and_unescapes():

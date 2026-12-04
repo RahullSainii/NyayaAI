@@ -1,15 +1,13 @@
 """Citation builders and refusal detection for LLM responses."""
 
 import re
-from typing import Dict, List
 
 from backend.llm.client import complete
 from backend.llm.prompts import QUERY_REWRITE_SYSTEM, history_messages
 
-
 # ── Citations ───────────────────────────────────────────────────────────
 
-def build_citations(chunks: List[Dict]) -> List[Dict]:
+def build_citations(chunks: list[dict]) -> list[dict]:
     """Build citation objects from knowledge-base chunks."""
     citations = []
     for chunk in chunks:
@@ -22,7 +20,7 @@ def build_citations(chunks: List[Dict]) -> List[Dict]:
     return citations
 
 
-def build_web_citations(results: List[Dict]) -> List[Dict]:
+def build_web_citations(results: list[dict]) -> list[dict]:
     """Build citation objects from web search results."""
     citations = []
     for r in results:
@@ -66,7 +64,7 @@ def looks_like_refusal(text: str) -> bool:
 # ── Query rewriting ─────────────────────────────────────────────────────
 
 async def rewrite_search_query(
-    query: str, history: List[Dict] | None = None
+    query: str, history: list[dict] | None = None
 ) -> str:
     """Rewrite a question into a focused Indian-law web search query.
 

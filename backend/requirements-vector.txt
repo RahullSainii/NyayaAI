@@ -1,0 +1,5 @@
+# Optional local semantic-search dependencies.
+# Install/build with this file only on machines with sufficient RAM for local
+# embedding and reranking models. Render's 512 MB service intentionally omits it.
+-r requirements.txt
+sentence-transformers==3.3.0

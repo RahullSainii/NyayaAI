@@ -1,7 +1,7 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
 
-from backend.config import MAX_QUERY_CHARS, MAX_HISTORY_MESSAGES
+from pydantic import BaseModel, Field, field_validator
+
+from backend.config import MAX_HISTORY_MESSAGES, MAX_QUERY_CHARS
 
 
 class ChatMessage(BaseModel):
@@ -12,15 +12,15 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=MAX_QUERY_CHARS)
     law_filter: str = "ALL"
-    history: Optional[List[ChatMessage]] = None
+    history: list[ChatMessage] | None = None
     # Text extracted from an attached document (separate from the query so large
     # documents aren't constrained by the query length cap).
-    attachment_text: Optional[str] = Field(default=None, max_length=24000)
-    attachment_name: Optional[str] = Field(default=None, max_length=300)
+    attachment_text: str | None = Field(default=None, max_length=24000)
+    attachment_name: str | None = Field(default=None, max_length=300)
     # Base64-encoded image (screenshot/photo) for vision-capable analysis.
-    image_data: Optional[str] = Field(default=None, max_length=10_000_000)
-    image_mime: Optional[str] = Field(default=None, max_length=100)
-    image_name: Optional[str] = Field(default=None, max_length=300)
+    image_data: str | None = Field(default=None, max_length=10_000_000)
+    image_mime: str | None = Field(default=None, max_length=100)
+    image_name: str | None = Field(default=None, max_length=300)
 
     @field_validator("query")
     @classmethod
@@ -47,7 +47,7 @@ class Citation(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    citations: List[Citation]
+    citations: list[Citation]
     confidence: str = "MEDIUM"
 
 

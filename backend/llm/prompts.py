@@ -4,8 +4,6 @@ Centralizes all prompt engineering so they can be iterated and tested
 independently from the streaming/client machinery.
 """
 
-from typing import Dict, List
-
 
 # ── Knowledge-base (main chat) ──────────────────────────────────────────
 
@@ -106,7 +104,7 @@ QUERY_REWRITE_SYSTEM = (
 
 # ── Context builders ───────────────────────────────────────────────────
 
-def build_kb_context(chunks: List[Dict]) -> str:
+def build_kb_context(chunks: list[dict]) -> str:
     """Format retrieved knowledge-base chunks into a prompt context block."""
     if not chunks:
         return "No relevant legal sections found in the knowledge base."
@@ -124,7 +122,7 @@ def build_kb_context(chunks: List[Dict]) -> str:
     return "\n\n".join(context_parts)
 
 
-def build_web_context(results: List[Dict]) -> str:
+def build_web_context(results: list[dict]) -> str:
     """Format web search results into a prompt context block."""
     parts = []
     for i, r in enumerate(results, 1):
@@ -135,7 +133,7 @@ def build_web_context(results: List[Dict]) -> str:
     return "\n\n".join(parts)
 
 
-def history_messages(history: List[Dict] | None, limit: int = 6) -> List[Dict]:
+def history_messages(history: list[dict] | None, limit: int = 6) -> list[dict]:
     """Normalize prior turns into chat messages for conversational context."""
     if not history:
         return []

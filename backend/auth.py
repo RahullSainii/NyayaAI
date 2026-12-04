@@ -3,7 +3,7 @@ import logging
 import os
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -29,12 +29,6 @@ from backend.config import (
     SMTP_USER,
     USERS_FILE,
 )
-from backend.rate_limit import (
-    forgot_password_rate_limit,
-    login_rate_limit,
-    register_rate_limit,
-    reset_password_rate_limit,
-)
 from backend.db import (
     create_or_replace_user,
     get_all_users,
@@ -42,6 +36,12 @@ from backend.db import (
     initialize_database,
     migrate_users_from_legacy_json,
     update_user_password,
+)
+from backend.rate_limit import (
+    forgot_password_rate_limit,
+    login_rate_limit,
+    register_rate_limit,
+    reset_password_rate_limit,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,9 +119,9 @@ def _read_users() -> dict:
         if not os.path.exists(USERS_FILE):
             return {}
         try:
-            with open(USERS_FILE, "r", encoding="utf-8") as f:
+            with open(USERS_FILE, encoding="utf-8") as f:
                 return json.load(f)
-        except (json.JSONDecodeError, IOError):
+        except (OSError, json.JSONDecodeError):
             return {}
 
 
@@ -182,8 +182,8 @@ def _verify_password(password: str, hashed: str) -> bool:
 def _create_token(email: str, expiration_hours: int = JWT_EXPIRATION_HOURS) -> str:
     payload = {
         "sub": email,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=expiration_hours),
-        "iat": datetime.now(timezone.utc),
+        "exp": datetime.now(UTC) + timedelta(hours=expiration_hours),
+        "iat": datetime.now(UTC),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
@@ -192,10 +192,10 @@ def _verify_token(token: str) -> str:
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         return payload["sub"]
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
 
 
 # Bearer-token auth dependency for protecting endpoints.
@@ -288,7 +288,7 @@ async def register(req: RegisterRequest):
         "name": req.name.strip(),
         "email": email_lower,
         "password_hash": password_hash,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
     _write_users(users)
     logger.info("New user registered in legacy JSON store: %s", email_lower)
@@ -338,7 +338,7 @@ async def google_login(req: GoogleLoginRequest):
             )
     except httpx.HTTPError as exc:
         logger.warning("Google userinfo request failed: %s", exc)
-        raise HTTPException(status_code=502, detail="Could not reach Google to verify sign-in")
+        raise HTTPException(status_code=502, detail="Could not reach Google to verify sign-in") from exc
 
     if resp.status_code != 200:
         raise HTTPException(status_code=401, detail="Invalid or expired Google sign-in")
@@ -372,7 +372,7 @@ async def google_login(req: GoogleLoginRequest):
                 "name": name,
                 "email": email,
                 "password_hash": _hash_password(secrets.token_urlsafe(32)),
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
             }
             _write_users(users)
             display_name = name
@@ -449,8 +449,8 @@ async def refresh_token(req: RefreshRequest):
             algorithms=[JWT_ALGORITHM],
             options={"verify_exp": False},
         )
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=401, detail="Invalid token") from exc
 
     email = payload.get("sub")
     if not email:

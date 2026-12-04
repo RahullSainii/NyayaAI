@@ -13,35 +13,33 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from backend.auth import get_current_user
+from backend.auth import router as auth_router
 from backend.config import (
     ADMIN_API_KEY,
     CORS_ALLOW_LOCALHOST,
-    DATA_DIR,
+    ENABLE_WEB_SEARCH,
     FRONTEND_ORIGIN,
     FRONTEND_ORIGINS,
 )
-from backend.auth import get_current_user
-from backend.rate_limit import chat_rate_limit
-from backend.models import ChatRequest, MapResponse, IngestResponse, HealthResponse
-from backend.ipc_bns_map import get_bns_mapping
+from backend.extraction import extract_text
 from backend.ingestion import ingest_pdfs
-from backend.retriever import ensure_ready, index_chunks_to_qdrant, retrieve
+from backend.ipc_bns_map import get_bns_mapping
 from backend.llm import (
-    stream_response,
-    stream_web_response,
-    stream_document_response,
-    stream_vision_response,
+    OUT_OF_SCOPE_MESSAGE,
     build_citations,
     build_web_citations,
     looks_like_refusal,
     rewrite_search_query,
-    OUT_OF_SCOPE_MESSAGE,
+    stream_document_response,
+    stream_response,
+    stream_vision_response,
+    stream_web_response,
 )
+from backend.models import ChatRequest, IngestResponse, MapResponse
+from backend.rate_limit import chat_rate_limit, upload_rate_limit
+from backend.retriever import ensure_ready, index_chunks_to_qdrant, retrieve
 from backend.web_search import web_search
-from backend.extraction import extract_text
-from backend.config import ENABLE_WEB_SEARCH
-from backend.auth import router as auth_router
-from backend.rate_limit import upload_rate_limit
 
 # Structured JSON logging for production log aggregation.
 logging.basicConfig(
@@ -147,7 +145,8 @@ async def health():
     # Check Qdrant
     try:
         from qdrant_client import QdrantClient
-        from backend.config import QDRANT_URL, QDRANT_API_KEY, COLLECTION_NAME
+
+        from backend.config import COLLECTION_NAME, QDRANT_API_KEY, QDRANT_URL
         client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY or None, timeout=3)
         info = client.get_collection(COLLECTION_NAME)
         checks["qdrant"] = "ok"
@@ -196,7 +195,7 @@ async def ingest():
         raise HTTPException(
             status_code=500,
             detail="Ingestion failed. Check server logs for details.",
-        )
+        ) from e
 
 
 async def _safe_web_search(query: str) -> list:
@@ -236,10 +235,10 @@ async def extract(file: UploadFile = File(...), user: str = Depends(get_current_
         result = await asyncio.to_thread(extract_text, file.filename or "", data)
     except ValueError as exc:
         # Expected, user-facing reasons (unsupported type, scanned PDF, etc.)
-        raise HTTPException(status_code=422, detail=str(exc))
-    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
         logger.warning("Text extraction failed for %s: %s", file.filename, exc)
-        raise HTTPException(status_code=500, detail="Could not extract text from this file.")
+        raise HTTPException(status_code=500, detail="Could not extract text from this file.") from exc
 
     return {
         "filename": file.filename,

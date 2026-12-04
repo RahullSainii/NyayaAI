@@ -9,7 +9,6 @@ horizontal scaling, back this with Redis instead.
 
 import time
 from collections import defaultdict, deque
-from typing import Deque, Dict
 
 from fastapi import HTTPException, Request, status
 
@@ -29,7 +28,7 @@ class SlidingWindowLimiter:
     def __init__(self, max_requests: int, window_seconds: int):
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._hits: Dict[str, Deque[float]] = defaultdict(deque)
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
 
     def check(self, key: str) -> None:
         now = time.time()
@@ -51,15 +50,28 @@ class SlidingWindowLimiter:
         if not hits:  # pragma: no cover - defensive
             self._hits.pop(key, None)
 
+    def reset(self) -> None:
+        self._hits.clear()
+
+
+_ALL_LIMITERS: list[SlidingWindowLimiter] = []
+
 
 def rate_limiter(max_requests: int, window_seconds: int):
     """Return a FastAPI dependency enforcing the given per-IP limit."""
     limiter = SlidingWindowLimiter(max_requests, window_seconds)
+    _ALL_LIMITERS.append(limiter)
 
     async def dependency(request: Request) -> None:
         limiter.check(client_ip(request))
 
     return dependency
+
+
+def reset_all_limiters() -> None:
+    """Clear tracked request windows across all shared limiters."""
+    for limiter in _ALL_LIMITERS:
+        limiter.reset()
 
 
 # Shared limiter dependencies for specific endpoints.

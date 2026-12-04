@@ -159,7 +159,12 @@ npm run test
 | Frontend | Static Site | Build: `npm ci && npm run build`, Publish: `dist` |
 | Database | Neon PostgreSQL | Set `DATABASE_URL` env var |
 | Vector DB | Qdrant Cloud | Set `QDRANT_URL` + `QDRANT_API_KEY` |
+| Retrieval on Render Free | BM25-only | Set `ENABLE_VECTOR_MODELS=false` |
 
+> **Render Free (512 MB):** Keep `ENABLE_VECTOR_MODELS=false`. The default Docker image deliberately excludes PyTorch and local embedding/reranking models, preventing the web service from exceeding its memory limit. It will use BM25 retrieval and web-search fallback instead.
+>
+> **Local semantic search or a larger service:** Build with `--build-arg INSTALL_VECTOR_MODELS=true`, set `ENABLE_VECTOR_MODELS=true`, and provide enough memory for `BAAI/bge-m3` plus the cross-encoder. The included Docker Compose configuration opts into this vector build with a 4 GB backend memory limit.
+>
 > **Important**: Set `CORS_ALLOW_LOCALHOST=false` in production.
 
 ---

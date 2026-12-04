@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional
 
 from backend.ipc_bns_map import IPC_BNS_MAP
 from backend.models import LegalChunk
 
-COMMON_SECTION_FACTS: Dict[str, Dict[str, object]] = {
+COMMON_SECTION_FACTS: dict[str, dict[str, object]] = {
     "302": {"bailable": False, "cognizable": True, "summary": "Punishment for murder"},
     "304": {
         "bailable": False,
@@ -31,12 +30,12 @@ def normalize_section(section: str) -> str:
     return section.strip().upper().replace("SECTION ", "").replace("SEC ", "").replace(".", "")
 
 
-def extract_section_from_query(query: str) -> Optional[str]:
+def extract_section_from_query(query: str) -> str | None:
     match = re.search(r"\b(\d+[A-Z]?)\b", query.upper())
     return match.group(1) if match else None
 
 
-def get_section_profile(section: Optional[str]) -> Optional[Dict[str, object]]:
+def get_section_profile(section: str | None) -> dict[str, object] | None:
     if not section:
         return None
 
@@ -47,7 +46,7 @@ def get_section_profile(section: Optional[str]) -> Optional[Dict[str, object]]:
     if not fact and not mapping:
         return None
 
-    profile: Dict[str, object] = {
+    profile: dict[str, object] = {
         "section": clean,
         "summary": fact["summary"] if fact else (mapping["description"] if mapping else ""),
         "bns": mapping["bns"] if mapping else "N/A",
@@ -57,13 +56,13 @@ def get_section_profile(section: Optional[str]) -> Optional[Dict[str, object]]:
     return profile
 
 
-def build_builtin_chunks() -> List[LegalChunk]:
-    chunks: List[LegalChunk] = []
+def build_builtin_chunks() -> list[LegalChunk]:
+    chunks: list[LegalChunk] = []
 
     for section, mapping in IPC_BNS_MAP.items():
         fact = COMMON_SECTION_FACTS.get(section)
         summary = fact["summary"] if fact else mapping["description"]
-        status_bits: List[str] = []
+        status_bits: list[str] = []
         if fact:
             status_bits.append("cognizable" if fact["cognizable"] else "non-cognizable")
             status_bits.append("non-bailable" if not fact["bailable"] else "bailable")
