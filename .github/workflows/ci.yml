@@ -72,4 +72,6 @@ jobs:
       - name: Smoke check frontend nginx config
         env:
           INSTALL_VECTOR_MODELS: "false"
-        run: docker compose run --rm --no-deps --entrypoint nginx frontend -t
+        run: |
+          docker compose run --rm --no-deps --entrypoint sh frontend -c \
+            "echo '127.0.0.1 backend' >> /etc/hosts && nginx -t && test -f /usr/share/nginx/html/index.html && /docker-entrypoint.d/30-write-frontend-runtime-config.sh"
